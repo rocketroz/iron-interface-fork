@@ -55,7 +55,6 @@ body {
 
 #hud,
 #instructions,
-#instagram-link,
 #coffee-link,
 #patternList,
 #speech-output {
@@ -193,7 +192,6 @@ body {
   color: rgba(255, 189, 74, 0.34);
 }
 
-#instagram-link,
 #coffee-link {
   position: fixed;
   bottom: 12px;
@@ -201,12 +199,6 @@ body {
   padding: 8px 10px;
   font-size: 12px;
   transition: border-color 160ms ease, background-color 160ms ease;
-}
-
-#instagram-link {
-  right: 12px;
-  display: flex;
-  gap: 10px;
 }
 
 #coffee-link {
@@ -223,7 +215,6 @@ a:hover {
   color: var(--cyan);
 }
 
-#instagram-link:hover,
 #coffee-link:hover {
   border-color: rgba(255, 189, 74, 0.5);
   background: var(--panel-strong);
@@ -330,7 +321,4 @@ a:hover {
     padding: 10px 12px;
   }
 
-  #instagram-link {
-    display: none;
-  }
 }
