@@ -1,71 +1,148 @@
-// Web Speech API Integration for Pattern Voice Control
+// Web Speech API integration for pattern and particle controls.
+(function () {
+    const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const speechOutput = document.getElementById('speech-output');
 
-// 1. Ask for microphone permission on startup
-window.SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-const recognition = new SpeechRecognition();
-recognition.continuous = true;
-recognition.lang = 'en-US';
-recognition.interimResults = false;
-const speechOutput = document.getElementById('speech-output');
-
-const patternListElement = document.querySelector('#patternList ul');
-const patternListItems = patternListElement.querySelectorAll('li');
-
-function highlightActivePattern(index) {
-    patternListItems.forEach((item, i) => {
-        if (i === index) {
-            item.style.color = '#f700ff';
-            item.style.fontSize = '32px';
-            item.style.fontWeight = 'bold';
-        } else {
-            item.style.color = '#ffffff';
-            item.style.fontSize = '18px';
-            item.style.fontWeight = 'normal';
+    function setTranscript(text) {
+        if (speechOutput) {
+            speechOutput.textContent = text;
         }
-    });
-}
-
-function transitionToNamedPattern(name) {
-    const index = patternNames.findIndex(p => p.toLowerCase() === name.toLowerCase());
-    if (index !== -1 && index !== currentPattern && !isTransitioning) {
-        transitionToPattern(index);
-        highlightActivePattern(index);
     }
-}
 
-recognition.onresult = function(event) {
-    for (let i = event.resultIndex; i < event.results.length; ++i) {
-        if (event.results[i].isFinal) {
-            const transcript = event.results[i][0].transcript.trim().toLowerCase();
-            speechOutput.textContent = transcript;
-            console.log("Heard:", transcript);
-            for (const name of patternNames) {
-                if (transcript.includes(name.toLowerCase())) {
-                    transitionToNamedPattern(name);
-                    break;
-                }
+    function updateVoiceHud(text) {
+        if (typeof setVoiceStatus === 'function') {
+            setVoiceStatus(text);
+        }
+    }
+
+    function transitionToNamedPattern(name) {
+        const index = patternNames.findIndex(p => p.toLowerCase() === name.toLowerCase());
+        if (index === -1) return false;
+
+        if (isTransitioning) {
+            completeCurrentTransition();
+        }
+
+        if (index !== currentPattern) {
+            transitionToPattern(index);
+        } else if (typeof updatePatternHud === 'function') {
+            updatePatternHud(index);
+        }
+
+        return true;
+    }
+
+    function applyVoiceCommand(transcript) {
+        const normalized = transcript.trim().toLowerCase();
+        if (!normalized) return;
+
+        setTranscript(normalized);
+        console.log("Heard:", normalized);
+
+        for (const name of patternNames) {
+            if (normalized.includes(name.toLowerCase())) {
+                transitionToNamedPattern(name);
+                return;
             }
         }
+
+        if (/\b(next|change|switch|new pattern|another)\b/.test(normalized)) {
+            forcePatternChange();
+            return;
+        }
+
+        if (/\b(20\s?k|twenty thousand|full field|more particles|boost)\b/.test(normalized)) {
+            applyParticleCount(20000);
+            return;
+        }
+
+        if (/\b(30\s?k|thirty thousand|maximum|max particles)\b/.test(normalized)) {
+            applyParticleCount(30000);
+            return;
+        }
+
+        if (/\b(less particles|lighter|fewer particles)\b/.test(normalized)) {
+            applyParticleCount(10000);
+            return;
+        }
+
+        if (/\b(calm|still|quiet|freeze)\b/.test(normalized)) {
+            params.waveIntensity = 0;
+            return;
+        }
+
+        if (/\b(alive|pulse|move|wave)\b/.test(normalized)) {
+            params.waveIntensity = 0.18;
+        }
     }
-};
 
-recognition.onerror = function(event) {
-    console.warn('Speech recognition error:', event.error);
-};
-
-recognition.onend = function() {
-    // Restart recognition automatically
-    recognition.start();
-};
-
-// 2. Start recognition on window load
-window.addEventListener('load', () => {
-    try {
-        recognition.start();
-        console.log('Speech recognition started');
-    } catch (e) {
-        console.error('Speech recognition failed to start:', e);
+    if (!SpeechRecognitionCtor) {
+        updateVoiceHud('voice: unsupported');
+        setTranscript('voice unavailable');
+        return;
     }
 
-    highlightActivePattern(currentPattern); // initial highlight
-});
+    const recognition = new SpeechRecognitionCtor();
+    recognition.continuous = true;
+    recognition.lang = 'en-US';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    let shouldListen = true;
+    let isListening = false;
+
+    function startRecognition() {
+        if (!shouldListen || isListening) return;
+
+        try {
+            recognition.start();
+        } catch (error) {
+            updateVoiceHud('voice: waiting');
+        }
+    }
+
+    recognition.onstart = function () {
+        isListening = true;
+        updateVoiceHud('voice: listening');
+    };
+
+    recognition.onresult = function (event) {
+        for (let i = event.resultIndex; i < event.results.length; ++i) {
+            if (event.results[i].isFinal) {
+                applyVoiceCommand(event.results[i][0].transcript);
+            }
+        }
+    };
+
+    recognition.onerror = function (event) {
+        console.warn('Speech recognition error:', event.error);
+        updateVoiceHud(`voice: ${event.error}`);
+
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+            shouldListen = false;
+        }
+    };
+
+    recognition.onend = function () {
+        isListening = false;
+
+        if (shouldListen) {
+            updateVoiceHud('voice: restarting');
+            window.setTimeout(startRecognition, 400);
+        }
+    };
+
+    window.addEventListener('load', () => {
+        if (typeof updatePatternHud === 'function') {
+            updatePatternHud(currentPattern);
+        }
+        startRecognition();
+    });
+
+    document.addEventListener('visibilitychange', () => {
+        shouldListen = !document.hidden;
+        if (shouldListen) {
+            startRecognition();
+        }
+    });
+})();

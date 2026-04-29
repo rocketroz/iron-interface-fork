@@ -7,11 +7,13 @@ Blur shader?
 // main.js
 const patterns = [createGrid, createSphere, createSpiral,
     createHelix, createTorus, createGalaxy, createWave,
-    createSupernova, createFlower, createVoronoi,];
+    createSupernova, createFlower, createVoronoi, createVortex,
+    createMobius, createKleinBottle, createFractalTree,];
     
 const patternNames = ["Cube", "Sphere", "Spiral",
     "Helix", "Donut", "Galaxy", "Wave",
-    "Supernova", "Flower", "Cluster", 
+    "Supernova", "Flower", "Cluster", "Vortex",
+    "Mobius", "Klein", "Tree",
 ];
 
 let hands;
@@ -62,12 +64,17 @@ let transitionProgress = 0;
 let isTransitioning = false;
 let gui;
 
+const PARTICLE_COUNT_MIN = 5000;
+const PARTICLE_COUNT_MAX = 50000;
+const PARTICLE_COUNT_STEP = 1000;
+const MAX_RENDER_PIXEL_RATIO = 1.5;
+
 const params = {
-    particleCount: 15000,
-    transitionSpeed: 0.005,
+    particleCount: 20000,
+    transitionSpeed: 0.008,
     cameraSpeed: 0.0, // Set to 0 to disable default camera movement
-    waveIntensity: 0.0,
-    particleSize: 0.5,
+    waveIntensity: 0.12,
+    particleSize: 0.42,
     changePattern: function() {
         forcePatternChange();
     }
@@ -102,7 +109,7 @@ function init() {
 
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_RENDER_PIXEL_RATIO));
 
     const container = document.getElementById('container');
     if (container) {
@@ -112,10 +119,12 @@ function init() {
     return;
     }
 
-    particles = createParticleSystem();
+    particles = createParticleSystem(currentPattern);
     scene.add(particles);
     window.addEventListener('resize', onWindowResize);
     initGUI();
+    updateParticleCountHud();
+    updatePatternHud(currentPattern);
 
     // --- Get references for drawing ---
     videoElement = document.querySelector('.input_video');
@@ -138,7 +147,7 @@ function onWindowResize() {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_RENDER_PIXEL_RATIO));
 
     // Update composer size if it exists
     if (composer) {
@@ -181,9 +190,11 @@ function completeCurrentTransition() {
         positions.set(particles.userData.toPositions);
         colors.set(particles.userData.toColors);
         particles.geometry.userData.currentColors = new Float32Array(particles.userData.toColors); // Update stored colors
+        particles.geometry.userData.basePositions = new Float32Array(particles.userData.toPositions);
         particles.geometry.attributes.position.needsUpdate = true;
         particles.geometry.attributes.color.needsUpdate = true;
         currentPattern = particles.userData.targetPattern; // Update current pattern index
+        updatePatternHud(currentPattern);
     } else {
     console.error("Transition data length mismatch or invalid data on completion!");
     }
@@ -229,11 +240,10 @@ function transitionToPattern(newPattern) {
     const newCol = new Float32Array(curCol.length);
     const palette = colorPalettes[newPattern%colorPalettes.length];
     for (let i = 0; i < count; i++) {
-        const base = palette[0];
-        const variation = 1.0; // Keep color variation consistent
-        newCol[i * 3] = base.r * variation;
-        newCol[i * 3 + 1] = base.g * variation;
-        newCol[i * 3 + 2] = base.b * variation;
+        const color = getPaletteColor(palette, i, count, newPattern);
+        newCol[i * 3] = color.r;
+        newCol[i * 3 + 1] = color.g;
+        newCol[i * 3 + 2] = color.b;
     }
 
     // Store transition data
@@ -243,6 +253,7 @@ function transitionToPattern(newPattern) {
     particles.userData.toColors = newCol;
     particles.userData.targetPattern = newPattern; // Store the target pattern index
     transitionProgress = 0; // Reset progress
+    updatePatternHud(newPattern);
 }
 
 
@@ -252,6 +263,95 @@ function mapRange(value, inMin, inMax, outMin, outMax) {
     value = Math.max(inMin, Math.min(inMax, value));
     return ((value - inMin) * (outMax - outMin)) / (inMax - inMin) + outMin;
 }
+
+function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+}
+
+function normalizeParticleCount(count) {
+    const stepped = Math.round(Number(count) / PARTICLE_COUNT_STEP) * PARTICLE_COUNT_STEP;
+    return clamp(stepped || params.particleCount, PARTICLE_COUNT_MIN, PARTICLE_COUNT_MAX);
+}
+
+function formatNumber(value) {
+    return Number(value).toLocaleString('en-US');
+}
+
+function setHudText(id, text) {
+    const element = document.getElementById(id);
+    if (element && element.textContent !== text) {
+        element.textContent = text;
+    }
+}
+
+function updateParticleCountHud() {
+    setHudText('particle-count', `${formatNumber(params.particleCount)} particles`);
+}
+
+function setGestureStatus(text) {
+    setHudText('gesture-status', text);
+}
+
+function setVoiceStatus(text) {
+    setHudText('voice-status', text);
+}
+
+function updatePatternHud(index = currentPattern) {
+    const safeIndex = ((index % patternNames.length) + patternNames.length) % patternNames.length;
+    setHudText('active-pattern', patternNames[safeIndex]);
+
+    const items = document.querySelectorAll('#patternList li');
+    items.forEach((item, i) => {
+        item.classList.toggle('is-active', i === safeIndex);
+    });
+}
+
+function disposeParticleSystem(system) {
+    if (!system) return;
+    if (system.geometry) system.geometry.dispose();
+    if (system.material) {
+        if (system.material.map) system.material.map.dispose();
+        system.material.dispose();
+    }
+}
+
+function applyParticleCount(nextCount) {
+    if (!scene) return;
+    const normalizedCount = normalizeParticleCount(nextCount);
+    const nextPattern = particles && particles.userData && particles.userData.targetPattern !== undefined
+        ? particles.userData.targetPattern
+        : currentPattern;
+
+    params.particleCount = normalizedCount;
+    completeCurrentTransition();
+
+    if (particles) {
+        scene.remove(particles);
+        disposeParticleSystem(particles);
+    }
+
+    currentPattern = nextPattern;
+    particles = createParticleSystem(currentPattern);
+    scene.add(particles);
+    transitionProgress = 0;
+    isTransitioning = false;
+    updateParticleCountHud();
+    updatePatternHud(currentPattern);
+}
+
+window.setVoiceStatus = setVoiceStatus;
+window.applyParticleCount = applyParticleCount;
+window.updatePatternHud = updatePatternHud;
+window.ironInterface = {
+    get particles() { return particles; },
+    get renderer() { return renderer; },
+    get scene() { return scene; },
+    get camera() { return camera; },
+    params,
+    applyParticleCount,
+    transitionToPattern,
+    forcePatternChange
+};
 
 // --- ANIMATION LOOP ---
 function animate() {
@@ -268,14 +368,27 @@ function animate() {
 
         // Apply wave motion (if not transitioning)
         if (!isTransitioning) {
-            for (let i = 0; i < count; i++) {
-                const idx = i * 3;
-                const noise1 = Math.cos(time * 0.5 + i * 0.05) * params.waveIntensity;
-                const noise2 = Math.sin(time * 0.5 + i * 0.05) * params.waveIntensity;
-                positions[idx] += noise1 * deltaTime * 20;
-                positions[idx + 1] += noise2 * deltaTime * 20;
+            const basePositions = particles.geometry.userData.basePositions;
+            if (basePositions && basePositions.length === positions.length) {
+                const hasWave = params.waveIntensity > 0.001;
+                if (hasWave) {
+                    const pulse = params.waveIntensity * 7.5;
+                    for (let i = 0; i < count; i++) {
+                        const idx = i * 3;
+                        const driftA = time * 0.9 + i * 0.013;
+                        const driftB = time * 0.65 + i * 0.021;
+                        positions[idx] = basePositions[idx] + Math.cos(driftA) * pulse;
+                        positions[idx + 1] = basePositions[idx + 1] + Math.sin(driftB) * pulse;
+                        positions[idx + 2] = basePositions[idx + 2] + Math.sin(driftA + driftB) * pulse * 0.35;
+                    }
+                    particles.geometry.userData.waveApplied = true;
+                    particles.geometry.attributes.position.needsUpdate = true;
+                } else if (particles.geometry.userData.waveApplied) {
+                    positions.set(basePositions);
+                    particles.geometry.userData.waveApplied = false;
+                    particles.geometry.attributes.position.needsUpdate = true;
+                }
             }
-            particles.geometry.attributes.position.needsUpdate = true;
         }
 
         // --- Transition Logic ---
@@ -385,6 +498,9 @@ animFolder.open();
 
 // --- Visual Parameters ---
 const visualFolder = gui.addFolder('Visual');
+visualFolder.add(params, 'particleCount', PARTICLE_COUNT_MIN, PARTICLE_COUNT_MAX, PARTICLE_COUNT_STEP)
+    .onFinishChange(applyParticleCount)
+    .name('Particles');
 visualFolder.add(params, 'particleSize', 0.1, 10, 0.1).onChange(function(value) {
     if (particles && particles.material) {
         particles.material.size = value;
@@ -645,6 +761,16 @@ function onResults(results) {
         handsMovingApart = false;
     }
 
+    if (isLeftHandPresent && isRightHandPresent) {
+        setGestureStatus('hands: zoom + orbit');
+    } else if (isLeftHandPresent) {
+        setGestureStatus('hand: zoom');
+    } else if (isRightHandPresent) {
+        setGestureStatus('hand: orbit');
+    } else {
+        setGestureStatus('hand link: scanning');
+    }
+
     canvasCtx.restore();
 }
 
@@ -660,6 +786,7 @@ function setupHandTracking() {
         console.error("MediaPipe Hands/Camera/Drawing library not found.");
         const instructions = document.getElementById('instructions');
         if(instructions) instructions.textContent = "Hand tracking library failed to load.";
+        setGestureStatus('hand link: offline');
         return;
     }
 
@@ -700,6 +827,7 @@ function setupHandTracking() {
             console.error("Error starting webcam:", err);
             const instructions = document.getElementById('instructions');
             if(instructions) instructions.textContent = "Could not access webcam. Please grant permission and reload.";
+            setGestureStatus('hand link: blocked');
         });
 
         console.log("Hand tracking setup complete.");
@@ -708,6 +836,7 @@ function setupHandTracking() {
         console.error("Error setting up MediaPipe Hands:", error);
         const instructions = document.getElementById('instructions');
         if(instructions) instructions.textContent = "Error initializing hand tracking.";
+        setGestureStatus('hand link: error');
     }
 }
 

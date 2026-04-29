@@ -618,22 +618,45 @@ function createParticleTexture() {
 
 // --- COLOR PALETTES ---
 const colorPalettes = [
-    [ new THREE.Color(0x3399ff), new THREE.Color(0x44ccff), new THREE.Color(0x0055cc) ],
-    [ new THREE.Color(0xff3399), new THREE.Color(0xcc00ff), new THREE.Color(0x660099), new THREE.Color(0xaa33ff) ],
-    [ new THREE.Color(0x33ff99), new THREE.Color(0x33ff99), new THREE.Color(0x99ff66), new THREE.Color(0x008844) ],
-    [ new THREE.Color(0xff9933), new THREE.Color(0xffcc33), new THREE.Color(0xff6600), new THREE.Color(0xffaa55) ],
-    [ new THREE.Color(0x9933ff), new THREE.Color(0xff66aa), new THREE.Color(0xff0066), new THREE.Color(0xcc0055) ]
+    [ new THREE.Color(0x42f5ef), new THREE.Color(0xffffff), new THREE.Color(0xffb000), new THREE.Color(0xff3158) ],
+    [ new THREE.Color(0xff3d81), new THREE.Color(0xf7f1d5), new THREE.Color(0x2df7c8), new THREE.Color(0x3066ff) ],
+    [ new THREE.Color(0x9dff54), new THREE.Color(0x21e6c1), new THREE.Color(0x2f6bff), new THREE.Color(0xf73d93) ],
+    [ new THREE.Color(0xffc145), new THREE.Color(0xff5a36), new THREE.Color(0x1ad1ff), new THREE.Color(0xf5f7ff) ],
+    [ new THREE.Color(0xd873ff), new THREE.Color(0xff3864), new THREE.Color(0xfff05a), new THREE.Color(0x4dffb8) ],
+    [ new THREE.Color(0x00d4ff), new THREE.Color(0x1f2937), new THREE.Color(0xf9fafb), new THREE.Color(0xfb7185) ],
+    [ new THREE.Color(0x20e3b2), new THREE.Color(0x29ffc6), new THREE.Color(0xfaff00), new THREE.Color(0xff206e) ]
 ];
 
+function seededUnit(index, seed = 0) {
+    const raw = Math.sin((index + 1) * 12.9898 + seed * 78.233) * 43758.5453;
+    return raw - Math.floor(raw);
+}
+
+function getPaletteColor(palette, index, count, seed = 0) {
+    const range = Math.max(1, count - 1);
+    const scaled = (index / range) * (palette.length - 1);
+    const low = Math.floor(scaled);
+    const high = Math.min(palette.length - 1, low + 1);
+    const mix = scaled - low;
+    const shimmer = 0.74 + seededUnit(index, seed) * 0.26;
+
+    return {
+        r: (palette[low].r * (1 - mix) + palette[high].r * mix) * shimmer,
+        g: (palette[low].g * (1 - mix) + palette[high].g * mix) * shimmer,
+        b: (palette[low].b * (1 - mix) + palette[high].b * mix) * shimmer
+    };
+}
+
 // --- PARTICLE SYSTEM ---
-function createParticleSystem() {
+function createParticleSystem(patternIndex = 0) {
     const geometry = new THREE.BufferGeometry();
     const positions = new Float32Array(params.particleCount * 3);
     const colors = new Float32Array(params.particleCount * 3);
     const sizes = new Float32Array(params.particleCount);
 
-    const initialPattern = patterns[0];
-    const initialPalette = colorPalettes[0];
+    const safePatternIndex = ((patternIndex % patterns.length) + patterns.length) % patterns.length;
+    const initialPattern = patterns[safePatternIndex];
+    const initialPalette = colorPalettes[safePatternIndex % colorPalettes.length];
 
     for (let i = 0; i < params.particleCount; i++) {
 
@@ -642,31 +665,30 @@ function createParticleSystem() {
     positions[i * 3 + 1] = pos.y;
     positions[i * 3 + 2] = pos.z;
 
-    const baseColor = initialPalette[0];
-    const variation = 1.0; // Add variation
+    const color = getPaletteColor(initialPalette, i, params.particleCount, safePatternIndex);
 
-    colors[i * 3] = baseColor.r * variation;
-    colors[i * 3 + 1] = baseColor.g * variation;
-    colors[i * 3 + 2] = baseColor.b * variation;
+    colors[i * 3] = color.r;
+    colors[i * 3 + 1] = color.g;
+    colors[i * 3 + 2] = color.b;
 
-    sizes[i] = 1.0; // Assign individual size variation
+    sizes[i] = 0.7 + seededUnit(i, safePatternIndex) * 0.6;
     }
 
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1)); // Store base sizes
     geometry.userData.currentColors = new Float32Array(colors); // Store initial colors for transitions
+    geometry.userData.basePositions = new Float32Array(positions);
 
     const material = new THREE.PointsMaterial({
     size: params.particleSize,
     vertexColors: true,
     transparent: true,
-    opacity: 0.5,
+    opacity: 0.72,
     blending: THREE.AdditiveBlending,
     sizeAttenuation: true, // Make distant particles smaller
-
-    //map: createParticleTexture()
-    // depthWrite: false // Often needed with AdditiveBlending if particles overlap strangely
+    map: createParticleTexture(),
+    depthWrite: false
     });
     return new THREE.Points(geometry, material);
 

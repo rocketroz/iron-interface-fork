@@ -17,6 +17,20 @@ An interactive 3D particle visualization controlled through hand gestures and vo
 
 Built with Three.js, MediaPipe Hand Tracking, and Web Speech API.
 
+## Local Development
+
+This is a static browser app. Run it from localhost so webcam and microphone
+permissions work as expected:
+
+```bash
+python3 -m http.server 4173
+```
+
+Then open http://localhost:4173.
+
+The fork currently defaults to 20,000 particles, with a GUI control that can
+push the field up to 50,000 particles depending on the machine/browser.
+
 ## Related Projects
 
 You might also like some of my other open source projects:
