@@ -296,6 +296,10 @@ function setVoiceStatus(text) {
     setHudText('voice-status', text);
 }
 
+function setAudioStatus(text) {
+    setHudText('audio-status', text);
+}
+
 function updatePatternHud(index = currentPattern) {
     const safeIndex = ((index % patternNames.length) + patternNames.length) % patternNames.length;
     setHudText('active-pattern', patternNames[safeIndex]);
@@ -339,7 +343,23 @@ function applyParticleCount(nextCount) {
     updatePatternHud(currentPattern);
 }
 
+function setWaveIntensity(value) {
+    params.waveIntensity = clamp(value, 0, 1);
+}
+
+function setParticleSize(value) {
+    params.particleSize = clamp(value, 0.1, 10);
+    if (particles && particles.material) {
+        particles.material.size = params.particleSize;
+    }
+}
+
+function setCameraDistance(value) {
+    targetCameraZ = clamp(value, MIN_CAMERA_Z, MAX_CAMERA_Z);
+}
+
 window.setVoiceStatus = setVoiceStatus;
+window.setAudioStatus = setAudioStatus;
 window.applyParticleCount = applyParticleCount;
 window.updatePatternHud = updatePatternHud;
 window.ironInterface = {
@@ -347,8 +367,13 @@ window.ironInterface = {
     get renderer() { return renderer; },
     get scene() { return scene; },
     get camera() { return camera; },
+    get currentPattern() { return currentPattern; },
+    get isTransitioning() { return isTransitioning; },
     params,
     applyParticleCount,
+    setWaveIntensity,
+    setParticleSize,
+    setCameraDistance,
     transitionToPattern,
     forcePatternChange
 };

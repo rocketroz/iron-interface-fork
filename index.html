@@ -62,6 +62,31 @@
     <div id="particle-count">20,000 particles</div>
     <div id="gesture-status">hand link: scanning</div>
     <div id="voice-status">voice: standby</div>
+    <div id="audio-status">audio: idle</div>
+  </div>
+
+  <div id="music-panel">
+    <div class="panel-kicker">AUDIO REACTOR</div>
+    <label class="file-button" for="music-file-input">Upload Music</label>
+    <input id="music-file-input" type="file" accept="audio/*">
+    <button id="music-play-toggle" type="button" disabled>Play</button>
+    <div id="music-track-name">No track loaded</div>
+    <div class="music-toggles">
+      <label><input id="music-pattern-toggle" type="checkbox" checked> Beat patterns</label>
+      <label><input id="music-control-toggle" type="checkbox" checked> Drive controls</label>
+    </div>
+    <div class="meter-row">
+      <span>Bass</span>
+      <div class="meter"><span id="bass-meter"></span></div>
+    </div>
+    <div class="meter-row">
+      <span>Mid</span>
+      <div class="meter"><span id="mid-meter"></span></div>
+    </div>
+    <div class="meter-row">
+      <span>High</span>
+      <div class="meter"><span id="high-meter"></span></div>
+    </div>
   </div>
 
   <div id="speech-output" contenteditable="false"></div>
@@ -70,6 +95,7 @@
     Pinch: zoom<br>
     Tilt: orbit camera<br>
     Clap or speak: change pattern<br>
+    Music: upload a track for beat mode<br>
     Allow webcam and mic access
   </div>
 
@@ -101,6 +127,7 @@
 <!-- Main script -->
 <script src="geometry.js"></script>
 <script src="main.js"></script>
+<script src="music-control.js"></script>
 <script src="voice-control.js"></script>
 
 </body>
