@@ -2,7 +2,7 @@
 
 An interactive 3D particle visualization controlled through hand gestures and voice.
 
-[Live Demo](https://collidingscopes.github.io/iron-interface/) | [Video Example](https://www.instagram.com/reel/DH9oY0sR4sJ/)
+[Live Demo](https://iron-interface-fork.vercel.app/) | [Original Project](https://github.com/collidingScopes/iron-interface)
 
 <img src="assets/siteOGImage.png">
 
@@ -12,6 +12,8 @@ An interactive 3D particle visualization controlled through hand gestures and vo
 - Right hand: pinch to zoom in/out
 - Left hand: rotate to orbit the camera
 - Speak to change to a new pattern ("Jarvis, change to a sphere")
+- Upload music to drive particle motion, camera distance, and beat-based pattern changes
+- Select patterns directly with the pointer or arrow keys
 
 ## Technology
 

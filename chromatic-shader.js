@@ -3,7 +3,7 @@ const ChromaticAberrationShader = {
     uniforms: {
       "tDiffuse": { value: null },
       "resolution": { value: new THREE.Vector2(1, 1) },
-      "strength": { value: 0.5 }  // Strength of the chromatic aberration effect
+      "strength": { value: 0.012 }
     },
   
     vertexShader: /* glsl */`
@@ -29,8 +29,8 @@ const ChromaticAberrationShader = {
         // This creates a "neutral zone" with no chromatic aberration
         float factor = smoothstep(0.0, 0.4, dist);
         
-        // Normalize direction vector
-        vec2 direction = normalize(uv);
+        // Avoid undefined normalize(vec2(0.0)) behavior at the exact center.
+        vec2 direction = dist > 0.0001 ? uv / dist : vec2(0.0);
         
         // Scale the offset by both the distance factor and our strength parameter
         vec2 redOffset = direction * strength * factor * dist;

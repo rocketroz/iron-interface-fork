@@ -1,4 +1,38 @@
 // --- PATTERN FUNCTIONS ---
+const treeDistributionCache = new Map();
+const VORONOI_RADIUS = 30;
+const VORONOI_SITE_COUNT = 25;
+const voronoiSites = Array.from({ length: VORONOI_SITE_COUNT }, (_, index) => {
+    const theta = Math.PI * 2 * seededUnit(index, 42.5);
+    const phi = Math.acos(2 * seededUnit(index, 15.3) - 1);
+    return {
+        x: Math.sin(phi) * Math.cos(theta) * VORONOI_RADIUS,
+        y: Math.sin(phi) * Math.sin(theta) * VORONOI_RADIUS,
+        z: Math.cos(phi) * VORONOI_RADIUS
+    };
+});
+
+function getTreeDistribution(count, maxDepth, branchRatio) {
+    const cacheKey = `${count}:${maxDepth}:${branchRatio}`;
+    if (treeDistributionCache.has(cacheKey)) {
+        return treeDistributionCache.get(cacheKey);
+    }
+
+    const weights = [];
+    let totalWeight = 0;
+    for (let depth = 0; depth <= maxDepth; depth++) {
+        const weight = Math.pow(2, depth) * Math.pow(branchRatio, depth);
+        weights.push(weight);
+        totalWeight += weight;
+    }
+
+    const counts = weights.map(weight => Math.floor((weight / totalWeight) * count));
+    const assigned = counts.reduce((total, levelCount) => total + levelCount, 0);
+    counts[maxDepth] += count - assigned;
+    treeDistributionCache.set(cacheKey, counts);
+    return counts;
+}
+
 function createGrid(i, count) {
     const sideLength = Math.ceil(Math.cbrt(count));
     const spacing = 60 / sideLength;
@@ -116,7 +150,7 @@ function createVortex(i, count) {
     const t = i / count;
     
     // Add some randomness to distribute particles more naturally
-    const randomOffset = 0.05 * Math.random();
+    const randomOffset = 0.05 * seededUnit(i, 10);
     const heightPosition = t + randomOffset;
     
     // Calculate radius that decreases from top to bottom
@@ -151,7 +185,7 @@ function createGalaxy(i, count) {
     const radialDistance = indexInArm * maxRadius;
     
     // Add some randomness for arm width
-    const randomOffset = (Math.random() * 2 - 1) * armWidth;
+    const randomOffset = (seededUnit(i, 20) * 2 - 1) * armWidth;
     
     // Calculate angle with twist that increases with distance
     const armOffset = (2 * Math.PI / numArms) * armIndex;
@@ -159,7 +193,7 @@ function createGalaxy(i, count) {
     const angle = armOffset + twistAmount + randomOffset;
     
     // Add height variation that decreases with distance from center
-    const verticalPosition = (Math.random() * 2 - 1) * thickness * (1 - indexInArm * 0.8);
+    const verticalPosition = (seededUnit(i, 21) * 2 - 1) * thickness * (1 - indexInArm * 0.8);
     
     return new THREE.Vector3(
         Math.cos(angle) * radialDistance,
@@ -205,8 +239,8 @@ function createMobius(i, count) {
     
     // Distribute points evenly along the length of the Möbius strip
     // and across its width
-    const lengthSteps = Math.sqrt(count);
-    const widthSteps = count / lengthSteps;
+    const lengthSteps = Math.ceil(Math.sqrt(count));
+    const widthSteps = Math.ceil(count / lengthSteps);
     
     // Calculate position along length and width of strip
     const lengthIndex = i % lengthSteps;
@@ -240,7 +274,7 @@ function createSupernova(i, count) {
     
     // Calculate radial distance with more particles near center and at outer shell
     let normalizedRadius;
-    const random = Math.random();
+    const random = seededUnit(i, 30);
     
     if (i < count * coreSize) {
         // Dense core - distribute within inner radius
@@ -341,7 +375,7 @@ function createFlower(i, count) {
         
         // Calculate width displacement (thicker at base, thinner at tip)
         const widthFactor = petalWidth * (1 - radialT * 0.7);
-        const randomWidth = (Math.random() * 2 - 1) * widthFactor * petalLength;
+        const randomWidth = (seededUnit(i, 40) * 2 - 1) * widthFactor * petalLength;
         
         // Calculate curve displacement (petals curve outward)
         const curveFactor = petalCurve * Math.sin(positionInPetal * Math.PI);
@@ -368,32 +402,7 @@ function createFractalTree(i, count) {
     const maxDepth = 6;            // Maximum branching depth
     const branchAngle = Math.PI / 5; // Angle between branches (36 degrees)
     
-    // Pre-calculate the total particles needed per depth level
-    // Distribute particles more towards deeper levels
-    const particlesPerLevel = [];
-    let totalWeight = 0;
-    
-    for (let depth = 0; depth <= maxDepth; depth++) {
-        // More branches at deeper levels, distribute particles accordingly
-        // Each level has 2^depth branches
-        const branches = Math.pow(2, depth);
-        const weight = branches * Math.pow(branchRatio, depth);
-        totalWeight += weight;
-        particlesPerLevel.push(weight);
-    }
-    
-    // Normalize to get actual count per level
-    let cumulativeCount = 0;
-    const particleCount = [];
-    
-    for (let depth = 0; depth <= maxDepth; depth++) {
-        const levelCount = Math.floor((particlesPerLevel[depth] / totalWeight) * count);
-        particleCount.push(levelCount);
-        cumulativeCount += levelCount;
-    }
-    
-    // Adjust the last level to ensure we use exactly count particles
-    particleCount[maxDepth] += (count - cumulativeCount);
+    const particleCount = getTreeDistribution(count, maxDepth, branchRatio);
     
     // Determine which depth level this particle belongs to
     let depth = 0;
@@ -415,9 +424,9 @@ function createFractalTree(i, count) {
     if (depth === 0) {
         // Simple line for the trunk
         return new THREE.Vector3(
-            (Math.random() * 2 - 1) * 0.5, // Small random spread for thickness
+            (seededUnit(i, 50) * 2 - 1) * 0.5, // Small random spread for thickness
             -trunkLength / 2 + t * trunkLength,
-            (Math.random() * 2 - 1) * 0.5  // Small random spread for thickness
+            (seededUnit(i, 51) * 2 - 1) * 0.5  // Small random spread for thickness
         );
     }
     
@@ -468,67 +477,34 @@ function createFractalTree(i, count) {
     
     // Add small random offsets for volume
     const randomSpread = 0.8 * (1 - Math.pow(branchRatio, depth));
-    x += (Math.random() * 2 - 1) * randomSpread;
-    z += (Math.random() * 2 - 1) * randomSpread;
+    x += (seededUnit(i, 52) * 2 - 1) * randomSpread;
+    z += (seededUnit(i, 53) * 2 - 1) * randomSpread;
     
     return new THREE.Vector3(x, y, z);
 }
 
 function createVoronoi(i, count) {
-    // Voronoi parameters
-    const radius = 30;            // Maximum radius of the sphere to place points on
-    const numSites = 25;          // Number of Voronoi sites (cells)
     const cellThickness = 2.5;    // Thickness of the cell boundaries
     const jitter = 0.5;           // Random jitter to make edges look more natural
-    
-    // First, we generate fixed pseudorandom Voronoi sites (cell centers)
-    // We use a deterministic approach to ensure sites are the same for each call
-    const sites = [];
-    for (let s = 0; s < numSites; s++) {
-        // Use a specific seed formula for each site to ensure repeatability
-        const seed1 = Math.sin(s * 42.5) * 10000;
-        const seed2 = Math.cos(s * 15.3) * 10000;
-        const seed3 = Math.sin(s * 33.7) * 10000;
-        
-        // Generate points on a sphere using spherical coordinates
-        const theta = 2 * Math.PI * (seed1 - Math.floor(seed1));
-        const phi = Math.acos(2 * (seed2 - Math.floor(seed2)) - 1);
-        
-        sites.push(new THREE.Vector3(
-            Math.sin(phi) * Math.cos(theta) * radius,
-            Math.sin(phi) * Math.sin(theta) * radius,
-            Math.cos(phi) * radius
-        ));
-    }
-    
-    // Now we generate points that lie primarily along the boundaries between Voronoi cells
-    
-    // First, decide if this is a site point (center of a cell) or a boundary point
-    const sitePoints = Math.min(numSites, Math.floor(count * 0.1)); // 10% of points are sites
+    const sitePoints = Math.min(VORONOI_SITE_COUNT, Math.floor(count * 0.1));
     
     if (i < sitePoints) {
-        // Place this point at a Voronoi site center
-        const siteIndex = i % sites.length;
-        const site = sites[siteIndex];
-        
-        // Return the site position with small random variation
+        const site = voronoiSites[i % voronoiSites.length];
         return new THREE.Vector3(
-            site.x + (Math.random() * 2 - 1) * jitter,
-            site.y + (Math.random() * 2 - 1) * jitter,
-            site.z + (Math.random() * 2 - 1) * jitter
+            site.x + (seededUnit(i, 60) * 2 - 1) * jitter,
+            site.y + (seededUnit(i, 61) * 2 - 1) * jitter,
+            site.z + (seededUnit(i, 62) * 2 - 1) * jitter
         );
     } else {
-        // This is a boundary point
-        // Generate a random point on the sphere
-        const u = Math.random();
-        const v = Math.random();
+        const u = seededUnit(i, 63);
+        const v = seededUnit(i, 64);
         const theta = 2 * Math.PI * u;
         const phi = Math.acos(2 * v - 1);
         
         const point = new THREE.Vector3(
-            Math.sin(phi) * Math.cos(theta) * radius,
-            Math.sin(phi) * Math.sin(theta) * radius,
-            Math.cos(phi) * radius
+            Math.sin(phi) * Math.cos(theta) * VORONOI_RADIUS,
+            Math.sin(phi) * Math.sin(theta) * VORONOI_RADIUS,
+            Math.cos(phi) * VORONOI_RADIUS
         );
         
         // Find the two closest sites to this point
@@ -537,8 +513,11 @@ function createVoronoi(i, count) {
         let closestSite = null;
         let secondClosestSite = null;
         
-        for (const site of sites) {
-            const dist = point.distanceTo(site);
+        for (const site of voronoiSites) {
+            const dx = point.x - site.x;
+            const dy = point.y - site.y;
+            const dz = point.z - site.z;
+            const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
             
             if (dist < closestDist) {
                 secondClosestDist = closestDist;
@@ -558,30 +537,34 @@ function createVoronoi(i, count) {
             // This point is on a boundary
             
             // Add small random jitter to make the boundary look more natural
-            point.x += (Math.random() * 2 - 1) * jitter;
-            point.y += (Math.random() * 2 - 1) * jitter;
-            point.z += (Math.random() * 2 - 1) * jitter;
+            point.x += (seededUnit(i, 65) * 2 - 1) * jitter;
+            point.y += (seededUnit(i, 66) * 2 - 1) * jitter;
+            point.z += (seededUnit(i, 67) * 2 - 1) * jitter;
             
             // Project the point back onto the sphere
-            point.normalize().multiplyScalar(radius);
+            point.normalize().multiplyScalar(VORONOI_RADIUS);
             
             return point;
         } else {
             // Not a boundary point, retry with a different approach
             // Move the point slightly toward the boundary
-            const midpoint = new THREE.Vector3().addVectors(closestSite, secondClosestSite).multiplyScalar(0.5);
-            const dirToMid = new THREE.Vector3().subVectors(midpoint, point).normalize();
+            const midpoint = new THREE.Vector3(
+                (closestSite.x + secondClosestSite.x) * 0.5,
+                (closestSite.y + secondClosestSite.y) * 0.5,
+                (closestSite.z + secondClosestSite.z) * 0.5
+            );
+            const dirToMid = midpoint.sub(point).normalize();
             
             // Move point toward the midpoint between cells
             point.add(dirToMid.multiplyScalar(distDiff * 0.7));
             
             // Add small random jitter
-            point.x += (Math.random() * 2 - 1) * jitter;
-            point.y += (Math.random() * 2 - 1) * jitter;
-            point.z += (Math.random() * 2 - 1) * jitter;
+            point.x += (seededUnit(i, 68) * 2 - 1) * jitter;
+            point.y += (seededUnit(i, 69) * 2 - 1) * jitter;
+            point.z += (seededUnit(i, 70) * 2 - 1) * jitter;
             
             // Project back onto the sphere
-            point.normalize().multiplyScalar(radius);
+            point.normalize().multiplyScalar(VORONOI_RADIUS);
             
             return point;
         }
@@ -632,7 +615,7 @@ function seededUnit(index, seed = 0) {
     return raw - Math.floor(raw);
 }
 
-function getPaletteColor(palette, index, count, seed = 0) {
+function writePaletteColor(target, offset, palette, index, count, seed = 0) {
     const range = Math.max(1, count - 1);
     const scaled = (index / range) * (palette.length - 1);
     const low = Math.floor(scaled);
@@ -640,11 +623,9 @@ function getPaletteColor(palette, index, count, seed = 0) {
     const mix = scaled - low;
     const shimmer = 0.74 + seededUnit(index, seed) * 0.26;
 
-    return {
-        r: (palette[low].r * (1 - mix) + palette[high].r * mix) * shimmer,
-        g: (palette[low].g * (1 - mix) + palette[high].g * mix) * shimmer,
-        b: (palette[low].b * (1 - mix) + palette[high].b * mix) * shimmer
-    };
+    target[offset] = (palette[low].r * (1 - mix) + palette[high].r * mix) * shimmer;
+    target[offset + 1] = (palette[low].g * (1 - mix) + palette[high].g * mix) * shimmer;
+    target[offset + 2] = (palette[low].b * (1 - mix) + palette[high].b * mix) * shimmer;
 }
 
 // --- PARTICLE SYSTEM ---
@@ -652,7 +633,6 @@ function createParticleSystem(patternIndex = 0) {
     const geometry = new THREE.BufferGeometry();
     const positions = new Float32Array(params.particleCount * 3);
     const colors = new Float32Array(params.particleCount * 3);
-    const sizes = new Float32Array(params.particleCount);
 
     const safePatternIndex = ((patternIndex % patterns.length) + patterns.length) % patterns.length;
     const initialPattern = patterns[safePatternIndex];
@@ -665,19 +645,12 @@ function createParticleSystem(patternIndex = 0) {
     positions[i * 3 + 1] = pos.y;
     positions[i * 3 + 2] = pos.z;
 
-    const color = getPaletteColor(initialPalette, i, params.particleCount, safePatternIndex);
+    writePaletteColor(colors, i * 3, initialPalette, i, params.particleCount, safePatternIndex);
 
-    colors[i * 3] = color.r;
-    colors[i * 3 + 1] = color.g;
-    colors[i * 3 + 2] = color.b;
-
-    sizes[i] = 0.7 + seededUnit(i, safePatternIndex) * 0.6;
     }
 
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1)); // Store base sizes
-    geometry.userData.currentColors = new Float32Array(colors); // Store initial colors for transitions
     geometry.userData.basePositions = new Float32Array(positions);
 
     const material = new THREE.PointsMaterial({

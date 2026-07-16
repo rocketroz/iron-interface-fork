@@ -274,12 +274,20 @@ body {
   border-left: 2px solid transparent;
   transition: color 180ms ease, background-color 180ms ease, border-color 180ms ease;
   white-space: nowrap;
+  cursor: pointer;
 }
 
+#patternList li:hover,
+#patternList li:focus-visible,
 #patternList li.is-active {
   color: var(--ink);
   border-color: var(--hot);
   background: rgba(255, 61, 129, 0.14);
+}
+
+#patternList li:focus-visible {
+  outline: 1px solid var(--cyan);
+  outline-offset: 1px;
 }
 
 #speech-output {
@@ -307,15 +315,12 @@ body {
 #coffee-link {
   position: fixed;
   bottom: 12px;
+  left: 50%;
   z-index: 100;
+  transform: translateX(-50%);
   padding: 8px 10px;
   font-size: 12px;
   transition: border-color 160ms ease, background-color 160ms ease;
-}
-
-#coffee-link {
-  left: 50%;
-  transform: translateX(-50%);
 }
 
 a {
@@ -446,7 +451,7 @@ a:hover {
   }
 
   #speech-output {
-    bottom: 112px;
+    bottom: 132px;
     font-size: 14px;
     min-height: 42px;
     padding: 10px 12px;

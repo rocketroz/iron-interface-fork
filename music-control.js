@@ -31,6 +31,7 @@
     let smoothedBass = 0;
     let smoothedMid = 0;
     let smoothedHigh = 0;
+    let controlSnapshot = null;
 
     function setPanelStatus(text) {
         if (typeof setAudioStatus === 'function') {
@@ -42,6 +43,23 @@
         if (element) {
             element.style.transform = `scaleX(${Math.max(0, Math.min(1, value))})`;
         }
+    }
+
+    function captureControlSnapshot() {
+        if (controlSnapshot || !window.ironInterface) return;
+        controlSnapshot = {
+            waveIntensity: window.ironInterface.params.waveIntensity,
+            particleSize: window.ironInterface.params.particleSize,
+            cameraDistance: window.ironInterface.cameraDistance
+        };
+    }
+
+    function restoreControlSnapshot() {
+        if (!controlSnapshot || !window.ironInterface) return;
+        window.ironInterface.setWaveIntensity(controlSnapshot.waveIntensity);
+        window.ironInterface.setParticleSize(controlSnapshot.particleSize);
+        window.ironInterface.setCameraDistance(controlSnapshot.cameraDistance);
+        controlSnapshot = null;
     }
 
     function ensureAudioGraph() {
@@ -102,13 +120,16 @@
         setMeter(highMeter, smoothedHigh * 1.8);
 
         if (controlToggle && controlToggle.checked && window.ironInterface) {
+            captureControlSnapshot();
             const waveIntensity = 0.04 + smoothedBass * 0.56 + smoothedMid * 0.16;
             const particleSize = 0.28 + smoothedHigh * 1.25 + smoothedBass * 0.42;
             const cameraDistance = 128 - smoothedBass * 70 + smoothedHigh * 16;
 
             window.ironInterface.setWaveIntensity(waveIntensity);
             window.ironInterface.setParticleSize(particleSize);
-            window.ironInterface.setCameraDistance(cameraDistance);
+            if (!window.ironInterface.hasActiveHand) {
+                window.ironInterface.setCameraDistance(cameraDistance);
+            }
         }
 
         const now = performance.now();
@@ -154,8 +175,10 @@
             URL.revokeObjectURL(objectUrl);
         }
 
-        objectUrl = URL.createObjectURL(file);
         audio.pause();
+        stopAnalysis();
+        restoreControlSnapshot();
+        objectUrl = URL.createObjectURL(file);
         audio.src = objectUrl;
         audio.load();
         resetMeters();
@@ -179,6 +202,9 @@
             }
 
             if (audio.paused) {
+                if (controlToggle && controlToggle.checked) {
+                    captureControlSnapshot();
+                }
                 await audio.play();
                 playToggle.textContent = 'Pause';
                 setPanelStatus('audio: listening');
@@ -188,9 +214,11 @@
                 playToggle.textContent = 'Play';
                 setPanelStatus('audio: paused');
                 stopAnalysis();
+                restoreControlSnapshot();
             }
         } catch (error) {
             console.warn('Could not start audio analysis:', error);
+            restoreControlSnapshot();
             setPanelStatus('audio: blocked');
         }
     });
@@ -199,12 +227,28 @@
         playToggle.textContent = 'Play';
         stopAnalysis();
         resetMeters();
+        restoreControlSnapshot();
         setPanelStatus('audio: ended');
     });
 
+    if (controlToggle) {
+        controlToggle.addEventListener('change', () => {
+            if (controlToggle.checked && !audio.paused) {
+                captureControlSnapshot();
+            } else if (!controlToggle.checked) {
+                restoreControlSnapshot();
+            }
+        });
+    }
+
     window.addEventListener('beforeunload', () => {
+        stopAnalysis();
+        restoreControlSnapshot();
         if (objectUrl) {
             URL.revokeObjectURL(objectUrl);
+        }
+        if (audioContext) {
+            audioContext.close();
         }
     });
 })();

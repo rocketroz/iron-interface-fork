@@ -29,16 +29,12 @@ const MAX_CAMERA_Z = 200;
 const MIN_PINCH_DIST = 0.04; // Minimum distance between thumb and index for max zoom-in
 const MAX_PINCH_DIST = 0.16; // Maximum distance for max zoom-out (adjust based on testing)
 
-let lastPatternChangeTime = 0;
-const patternChangeCooldown = 1500;
-
 const clock = new THREE.Clock();
 
 // Clap detection variables
 let lastHandDistance = Infinity;
 let handsComeCloser = false;
 let handsMovingApart = false;
-let clapDetected = false;
 let lastClapTime = 0;
 const MIN_HANDS_DISTANCE = 0.12; // Threshold for hands being close enough
 const CLAP_COOLDOWN = 1500; // Cooldown between claps (ms)
@@ -58,6 +54,8 @@ const yRotationSensitivity = 0.5; // Sensitivity for Y rotation (lower than X fo
 let canvasCtx, canvasElement, videoElement;
 let scene, camera, renderer, particles;
 let composer;
+let bloomPass;
+let chromaticAberrationPass;
 let time = 0;
 let currentPattern = 0;
 let transitionProgress = 0;
@@ -72,7 +70,6 @@ const MAX_RENDER_PIXEL_RATIO = 1.5;
 const params = {
     particleCount: 20000,
     transitionSpeed: 0.008,
-    cameraSpeed: 0.0, // Set to 0 to disable default camera movement
     waveIntensity: 0.12,
     particleSize: 0.42,
     changePattern: function() {
@@ -99,7 +96,7 @@ function startExperience() {
     }
 }
 
-window.onload = startExperience;
+window.addEventListener('load', startExperience, { once: true });
 
 // --- INIT THREE.JS ---
 function init() {
@@ -107,7 +104,13 @@ function init() {
     camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1500);
     camera.position.z = targetCameraZ; // Starting with a wider default view
 
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    try {
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch (error) {
+        console.error('WebGL renderer initialization failed.', error);
+        setHudText('gesture-status', 'renderer: unavailable');
+        return;
+    }
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_RENDER_PIXEL_RATIO));
 
@@ -123,6 +126,7 @@ function init() {
     scene.add(particles);
     window.addEventListener('resize', onWindowResize);
     initGUI();
+    initPatternControls();
     updateParticleCountHud();
     updatePatternHud(currentPattern);
 
@@ -151,7 +155,11 @@ function onWindowResize() {
 
     // Update composer size if it exists
     if (composer) {
-    composer.setSize(window.innerWidth, window.innerHeight);
+        composer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    if (chromaticAberrationPass) {
+        chromaticAberrationPass.uniforms.resolution.value.set(window.innerWidth, window.innerHeight);
     }
 }
 
@@ -189,7 +197,6 @@ function completeCurrentTransition() {
     colors.length === particles.userData.toColors.length) {
         positions.set(particles.userData.toPositions);
         colors.set(particles.userData.toColors);
-        particles.geometry.userData.currentColors = new Float32Array(particles.userData.toColors); // Update stored colors
         particles.geometry.userData.basePositions = new Float32Array(particles.userData.toPositions);
         particles.geometry.attributes.position.needsUpdate = true;
         particles.geometry.attributes.color.needsUpdate = true;
@@ -212,20 +219,17 @@ function completeCurrentTransition() {
 function transitionToPattern(newPattern) {
     if (!particles || !particles.geometry || !particles.geometry.attributes.position) return;
 
+    const safePattern = ((Math.round(newPattern) % patterns.length) + patterns.length) % patterns.length;
+
     isTransitioning = true;
     const posAttr = particles.geometry.attributes.position;
     const colAttr = particles.geometry.attributes.color;
 
-    // Ensure current colors are stored correctly before starting
-    if (!particles.geometry.userData.currentColors || particles.geometry.userData.currentColors.length !== colAttr.array.length) {
-    particles.geometry.userData.currentColors = new Float32Array(colAttr.array);
-    }
-
     const curPos = new Float32Array(posAttr.array);
-    const curCol = new Float32Array(particles.geometry.userData.currentColors); // Use stored colors as 'from'
+    const curCol = new Float32Array(colAttr.array);
 
     const newPos = new Float32Array(curPos.length);
-    const patternFn = patterns[newPattern];
+    const patternFn = patterns[safePattern];
     const count = params.particleCount;
 
     // Generate new positions
@@ -238,12 +242,9 @@ function transitionToPattern(newPattern) {
 
     // Generate new colors
     const newCol = new Float32Array(curCol.length);
-    const palette = colorPalettes[newPattern%colorPalettes.length];
+    const palette = colorPalettes[safePattern % colorPalettes.length];
     for (let i = 0; i < count; i++) {
-        const color = getPaletteColor(palette, i, count, newPattern);
-        newCol[i * 3] = color.r;
-        newCol[i * 3 + 1] = color.g;
-        newCol[i * 3 + 2] = color.b;
+        writePaletteColor(newCol, i * 3, palette, i, count, safePattern);
     }
 
     // Store transition data
@@ -251,9 +252,9 @@ function transitionToPattern(newPattern) {
     particles.userData.toPositions = newPos;
     particles.userData.fromColors = curCol;
     particles.userData.toColors = newCol;
-    particles.userData.targetPattern = newPattern; // Store the target pattern index
+    particles.userData.targetPattern = safePattern; // Store the target pattern index
     transitionProgress = 0; // Reset progress
-    updatePatternHud(newPattern);
+    updatePatternHud(safePattern);
 }
 
 
@@ -307,6 +308,49 @@ function updatePatternHud(index = currentPattern) {
     const items = document.querySelectorAll('#patternList li');
     items.forEach((item, i) => {
         item.classList.toggle('is-active', i === safeIndex);
+        item.setAttribute('aria-pressed', i === safeIndex ? 'true' : 'false');
+    });
+}
+
+function selectPattern(index) {
+    const safeIndex = ((index % patterns.length) + patterns.length) % patterns.length;
+    const selectedPattern = isTransitioning && Number.isInteger(particles?.userData.targetPattern)
+        ? particles.userData.targetPattern
+        : currentPattern;
+    if (safeIndex === selectedPattern) return;
+    transitionToPattern(safeIndex);
+}
+
+function initPatternControls() {
+    const items = document.querySelectorAll('#patternList li');
+    items.forEach((item, index) => {
+        item.setAttribute('role', 'button');
+        item.setAttribute('tabindex', '0');
+        item.setAttribute('aria-label', `Show ${patternNames[index]} pattern`);
+        item.addEventListener('click', () => selectPattern(index));
+        item.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                selectPattern(index);
+            }
+        });
+    });
+
+    window.addEventListener('keydown', event => {
+        const target = event.target;
+        if (target instanceof Element && (target.matches('input, button, select, textarea') || target.isContentEditable)) return;
+
+        const selectedPattern = isTransitioning && Number.isInteger(particles?.userData.targetPattern)
+            ? particles.userData.targetPattern
+            : currentPattern;
+
+        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+            event.preventDefault();
+            selectPattern((selectedPattern + 1) % patterns.length);
+        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            selectPattern((selectedPattern - 1 + patterns.length) % patterns.length);
+        }
     });
 }
 
@@ -369,6 +413,8 @@ window.ironInterface = {
     get camera() { return camera; },
     get currentPattern() { return currentPattern; },
     get isTransitioning() { return isTransitioning; },
+    get hasActiveHand() { return isLeftHandPresent || isRightHandPresent; },
+    get cameraDistance() { return targetCameraZ; },
     params,
     applyParticleCount,
     setWaveIntensity,
@@ -383,7 +429,7 @@ function animate() {
     requestAnimationFrame(animate);
     if (!renderer || !camera || !scene) return;
 
-    const deltaTime = clock.getDelta();
+    const deltaTime = Math.min(clock.getDelta(), 0.05);
     time += deltaTime; // Keep time updating for other potential uses
 
     // --- Particle Update ---
@@ -451,8 +497,6 @@ function animate() {
 
                     particles.geometry.attributes.position.needsUpdate = true;
                     particles.geometry.attributes.color.needsUpdate = true;
-                    particles.geometry.userData.currentColors = new Float32Array(colors); // Update during transition
-
                 } else {
                     console.error("Transition data length mismatch or invalid data during interpolation!");
                     completeCurrentTransition(); // Attempt to recover by completing
@@ -516,7 +560,6 @@ gui.close(); // Start with closed panel
 
 // --- Animation Parameters ---
 const animFolder = gui.addFolder('Animation');
-// Remove cameraSpeed option since we're not using default camera movement
 animFolder.add(params, 'waveIntensity', 0, 1, 0.05).name('Wave Intensity');
 animFolder.add(params, 'transitionSpeed', 0.001, 0.05, 0.001).name('Transition Speed');
 animFolder.open();
@@ -822,7 +865,7 @@ function setupHandTracking() {
 
     try {
         hands = new Hands({locateFile: (file) => {
-        return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+        return `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${file}`;
         }});
 
         hands.setOptions({
@@ -865,56 +908,53 @@ function setupHandTracking() {
     }
 }
 
-// Modifications to the setupBloom function
 function setupBloom() {
-    // Create a new EffectComposer
-    composer = new THREE.EffectComposer(renderer);
-    
-    // Add the base render pass (required)
-    const renderPass = new THREE.RenderPass(scene, camera);
-    composer.addPass(renderPass);
-    
-    // Add the UnrealBloomPass with nice default values for particles
-    const bloomPass = new THREE.UnrealBloomPass(
-        new THREE.Vector2(window.innerWidth, window.innerHeight), // resolution
-        2.0,    // strength (intensity of the bloom)
-        0.1,    // radius (how far the bloom extends)
-        0.1,    // threshold (minimum brightness to apply bloom)
-    );
-    composer.addPass(bloomPass);
-    
-    // Add Chromatic Aberration Effect
-    const chromaticAberrationPass = new THREE.ShaderPass(ChromaticAberrationShader);
-    chromaticAberrationPass.uniforms.resolution.value.set(window.innerWidth, window.innerHeight);
-    chromaticAberrationPass.uniforms.strength.value = 0.5; // Adjust default strength
-    composer.addPass(chromaticAberrationPass);
-    
-    // Add effect controls to the GUI if it exists
-    if (gui) {
-        const bloomFolder = gui.addFolder('Bloom Effect');
-        bloomFolder.add(bloomPass, 'strength', 0, 3, 0.05).name('Intensity');
-        bloomFolder.add(bloomPass, 'radius', 0, 1, 0.05).name('Radius');
-        bloomFolder.add(bloomPass, 'threshold', 0, 1, 0.05).name('Threshold');
-        bloomFolder.open();
-        
-        // Add Chromatic Aberration controls
-        const chromaticFolder = gui.addFolder('Chromatic Aberration');
-        chromaticFolder.add(chromaticAberrationPass.uniforms.strength, 'value', 0, 0.5, 0.001).name('Strength');
-        chromaticFolder.open();
+    const dependenciesReady = typeof THREE.EffectComposer === 'function' &&
+        typeof THREE.RenderPass === 'function' &&
+        typeof THREE.UnrealBloomPass === 'function' &&
+        typeof THREE.ShaderPass === 'function' &&
+        typeof ChromaticAberrationShader !== 'undefined';
+
+    if (!dependenciesReady) {
+        console.warn('Post-processing libraries are unavailable. Rendering without bloom.');
+        composer = null;
+        return;
     }
-    
-    // Update the resize handler to include the composer
-    const originalResize = onWindowResize;
-    onWindowResize = function() {
-        originalResize();
-        if (composer) {
+
+    try {
+        composer = new THREE.EffectComposer(renderer);
+        composer.addPass(new THREE.RenderPass(scene, camera));
+
+        bloomPass = new THREE.UnrealBloomPass(
+            new THREE.Vector2(window.innerWidth, window.innerHeight),
+            1.45,
+            0.14,
+            0.12
+        );
+        composer.addPass(bloomPass);
+
+        chromaticAberrationPass = new THREE.ShaderPass(ChromaticAberrationShader);
+        chromaticAberrationPass.uniforms.resolution.value.set(window.innerWidth, window.innerHeight);
+        chromaticAberrationPass.uniforms.strength.value = 0.012;
+        composer.addPass(chromaticAberrationPass);
+
+        if (gui) {
+            const bloomFolder = gui.addFolder('Bloom Effect');
+            bloomFolder.add(bloomPass, 'strength', 0, 3, 0.05).name('Intensity');
+            bloomFolder.add(bloomPass, 'radius', 0, 1, 0.05).name('Radius');
+            bloomFolder.add(bloomPass, 'threshold', 0, 1, 0.05).name('Threshold');
+
+            const chromaticFolder = gui.addFolder('Chromatic Aberration');
+            chromaticFolder.add(chromaticAberrationPass.uniforms.strength, 'value', 0, 0.05, 0.001).name('Strength');
+        }
+
         composer.setSize(window.innerWidth, window.innerHeight);
-        // Update shader resolution uniform when window is resized
-        if (chromaticAberrationPass) {
-            chromaticAberrationPass.uniforms.resolution.value.set(window.innerWidth, window.innerHeight);
-        }
-        }
-    };
+    } catch (error) {
+        console.warn('Post-processing initialization failed. Rendering without effects.', error);
+        composer = null;
+        bloomPass = null;
+        chromaticAberrationPass = null;
+    }
 }
     
 function calculateDistance(landmark1, landmark2) {

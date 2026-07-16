@@ -88,7 +88,7 @@
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
 
-    let shouldListen = true;
+    let shouldListen = !document.hidden;
     let isListening = false;
 
     function startRecognition() {
@@ -115,6 +115,7 @@
     };
 
     recognition.onerror = function (event) {
+        if (event.error === 'aborted') return;
         console.warn('Speech recognition error:', event.error);
         updateVoiceHud(`voice: ${event.error}`);
 
@@ -141,7 +142,9 @@
 
     document.addEventListener('visibilitychange', () => {
         shouldListen = !document.hidden;
-        if (shouldListen) {
+        if (!shouldListen && isListening) {
+            recognition.stop();
+        } else if (shouldListen) {
             startRecognition();
         }
     });
