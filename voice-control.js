@@ -56,7 +56,12 @@
             return;
         }
 
-        if (/\b(30\s?k|thirty thousand|maximum|max particles)\b/.test(normalized)) {
+        if (/\b(50\s?k|fifty thousand|maximum|max particles)\b/.test(normalized)) {
+            applyParticleCount(50000);
+            return;
+        }
+
+        if (/\b(30\s?k|thirty thousand)\b/.test(normalized)) {
             applyParticleCount(30000);
             return;
         }

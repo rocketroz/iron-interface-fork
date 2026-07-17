@@ -270,8 +270,11 @@ function clamp(value, min, max) {
 }
 
 function normalizeParticleCount(count) {
-    const stepped = Math.round(Number(count) / PARTICLE_COUNT_STEP) * PARTICLE_COUNT_STEP;
-    return clamp(stepped || params.particleCount, PARTICLE_COUNT_MIN, PARTICLE_COUNT_MAX);
+    const numericCount = Number(count);
+    if (!Number.isFinite(numericCount)) return params.particleCount;
+
+    const stepped = Math.round(numericCount / PARTICLE_COUNT_STEP) * PARTICLE_COUNT_STEP;
+    return clamp(stepped, PARTICLE_COUNT_MIN, PARTICLE_COUNT_MAX);
 }
 
 function formatNumber(value) {
